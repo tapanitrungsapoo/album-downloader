@@ -177,6 +177,30 @@ class DownloadTests(unittest.TestCase):
         self.start()
         self.assertCountEqual(self.requested[1:], IDS)
 
+    def test_graph_manifest_does_not_accept_a_thumbnail(self):
+        p = self.page
+        manifest = {
+            "kind": "graph-2048",
+            "items": [
+                {"id": IDS[0], "url": None},
+                {"id": IDS[1], "url": CDN + "too-small.jpg"},
+                {"id": IDS[2], "url": None},
+            ],
+        }
+        p.locator("#manifest").set_input_files(
+            {
+                "name": "graph.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(manifest).encode(),
+            }
+        )
+        p.locator("#status", has_text="Graph API").wait_for()
+        self.assertEqual(p.locator(".filename").all_text_contents(), [NAMES[1]])
+        self.start("partial")
+        self.assertEqual(self.requested, ["too-small"])
+        self.assertIn("0 / 3", p.locator("#status").inner_text())
+        self.assertTrue(p.locator("#save").is_hidden())
+
     def test_no_viewer_links_requires_explicit_preview_selection(self):
         self.open_post([{"id": IDS[0]}, {"id": IDS[1], "previewUrl": CDN + "2.jpg"}])
         p = self.page

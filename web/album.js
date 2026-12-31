@@ -13,7 +13,7 @@ function filename({ seq, id }) {
   return String(seq).padStart(3, "0") + "_" + id + ".jpg";
 }
 
-function parse(input, fromPost = false, viewerOnly = false) {
+function parse(input, preservePositions = false, viewerOnly = false) {
   if (!Array.isArray(input) || !input.length || input.length > 300)
     throw Error("ต้องมี 1 ถึง 300 รายการ");
   const seen = new Set();
@@ -46,8 +46,8 @@ function parse(input, fromPost = false, viewerOnly = false) {
       id,
       url: url.href,
       host: url.hostname,
-      seq: fromPost ? row.position : i + 1,
-      albumCount: fromPost ? row.albumCount : input.length,
+      seq: preservePositions ? row.position : i + 1,
+      albumCount: preservePositions ? row.albumCount : input.length,
       viewerOnly,
       expected: row.sha256?.toLowerCase(),
     };
@@ -322,13 +322,30 @@ async function loadSource(read, label, fromPost = false) {
       $("status").textContent = "ไม่พบลิงก์จากตัวดูรูป เลือกภาพย่อได้หากต้องการ";
       return;
     }
-    source = parse(
-      data,
-      fromPost,
-      fromPost && $("useViewer").getAttribute("aria-pressed") === "true",
-    );
+    if (!fromPost && data?.kind === "graph-2048") {
+      const items = data.items;
+      if (!Array.isArray(items) || !items.length || items.length > 300)
+        throw Error("จำนวนรายการจาก Graph API ไม่ถูกต้อง");
+      const candidates = items
+        .map((item, i) => ({
+          id: item.id,
+          url: item.url,
+          position: i + 1,
+          albumCount: items.length,
+        }))
+        .filter((item) => item.url !== null);
+      source = parse(candidates, true, true);
+      label = "Graph API • รอตรวจ 2048px " + source.length + " จาก";
+    } else {
+      source = parse(
+        data,
+        fromPost,
+        fromPost && $("useViewer").getAttribute("aria-pressed") === "true",
+      );
+    }
     resetResult();
-    $("status").textContent = label + " " + source.length + " รูป";
+    $("status").textContent =
+      label + " " + (data?.kind === "graph-2048" ? source[0].albumCount : source.length) + " รูป";
   } catch (error) {
     $("status").textContent = fromPost
       ? error instanceof TypeError

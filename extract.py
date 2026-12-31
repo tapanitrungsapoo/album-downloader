@@ -52,10 +52,9 @@ class StopRedirect(HTTPRedirectHandler):
         return None
 
 
-def resolve_post(url):
-    number = post_number(url)
-    if number:
-        return number
+def resolve_post_url(url):
+    if post_number(url):
+        return url
     match = re.fullmatch(r"/share/p/([A-Za-z0-9_-]{1,128})/?", urlsplit(url).path)
     if not match:
         raise ValueError("รองรับลิงก์แชร์ /share/p/ หรืออัลบั้มของโพสต์แบบ pcb เท่านั้น")
@@ -70,13 +69,16 @@ def resolve_post(url):
             if (
                 error.code in {301, 302, 303, 307, 308}
                 and https_host(target) in PUBLIC_HOSTS
+                and post_number(target)
             ):
-                number = post_number(target)
-                if number:
-                    return number
+                return target
     except (TimeoutError, URLError) as error:
         raise ExtractionError("ติดต่อ Facebook ไม่สำเร็จ") from error
     raise ExtractionError("ลิงก์แชร์ไม่แสดงรหัสโพสต์สาธารณะที่รองรับ")
+
+
+def resolve_post(url):
+    return post_number(resolve_post_url(url))
 
 
 def image_url(url):
