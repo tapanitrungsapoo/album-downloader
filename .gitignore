@@ -1,0 +1,27 @@
+# Local environments and editors
+.venv/
+__pycache__/
+.ruff_cache/
+*.py[cod]
+node_modules/
+.DS_Store
+.env
+.env.*
+.vscode/
+.idea/
+
+# Local albums, URL manifests, downloads and per-photo reports
+*.zip
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.avif
+*.heic
+*.json
+*.har
+*.log
+private/
+results/
+downloads/
+upload/
