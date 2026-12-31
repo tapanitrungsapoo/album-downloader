@@ -29,6 +29,10 @@ def verify(report_path, archive_path):
     print(f"Verified {len(rows)} ZIP entries against the report (CRC, size, SHA-256).")
     if report["failed"] or len(rows) != report["requested"]:
         raise ValueError("Partial download. Check the failed items in the report.")
+    if len(rows) != report.get("albumCount", report["requested"]):
+        raise ValueError(
+            "Partial album. The extracted links cover only part of the photo list."
+        )
     if any(row.get("identical") is False for row in rows):
         raise ValueError("One or more files differ from the supplied reference hashes.")
 

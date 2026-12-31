@@ -115,6 +115,79 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual(saved.namelist(), NAMES)
             self.assertTrue(all(saved.read(n) == self.image for n in NAMES))
 
+    def open_post(self, items):
+        p = self.page
+        p.route(
+            "**/api/extract",
+            lambda route: route.fulfill(
+                json={
+                    "items": items,
+                    "gridStop": "no_more_links",
+                    "viewerStop": "login_required",
+                }
+            ),
+        )
+        p.locator("#extractor").evaluate("el => el.hidden = false")
+        p.locator("#shareLink").fill("https://www.facebook.com/share/p/example/")
+        p.locator("#postForm button").click()
+        p.locator("#summary").wait_for()
+        self.assertIn("เข้าสู่ระบบ", p.locator("#summary").inner_text())
+
+    def test_partial_album_verifies_pixels_and_preserves_original_positions(self):
+        p = self.page
+        encoded = p.evaluate("""() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 2048;
+            canvas.height = 32;
+            return canvas.toDataURL('image/jpeg').split(',')[1];
+        }""")
+        full = base64.b64decode(encoded)
+        p.route(
+            CDN + "full.jpg",
+            lambda route: route.fulfill(
+                body=full,
+                content_type="image/jpeg",
+                headers={"Access-Control-Allow-Origin": "*"},
+            ),
+        )
+        items = [{"id": pid, "previewUrl": CDN + pid + ".jpg"} for pid in IDS]
+        items[1]["viewerUrl"] = CDN + "full.jpg"
+        items[2]["viewerUrl"] = CDN + "too-small.jpg"
+        self.open_post(items)
+        self.assertEqual(p.locator(".filename").all_text_contents(), NAMES[1:])
+        self.start("partial")
+        self.assertIn("1 / 3", p.locator("#status").inner_text())
+        with p.expect_download() as report:
+            p.locator("#report").click()
+        data = json.loads(report.value.path().read_text())
+        self.assertEqual(
+            (data["albumCount"], data["requested"], data["at2048"]), (3, 2, 1)
+        )
+        self.assertEqual(data["rows"][1]["width"], 3)
+        with p.expect_download() as archive:
+            p.locator("#save").click()
+        self.assertTrue(archive.value.suggested_filename.endswith("-partial.zip"))
+        with ZipFile(archive.value.path()) as saved:
+            self.assertEqual(saved.namelist(), [NAMES[1]])
+            self.assertEqual(saved.read(NAMES[1]), full)
+        self.assertEqual(self.requested, ["too-small"])
+        p.locator("#useGrid").click()
+        self.assertTrue(p.locator("#save").is_hidden())
+        self.assertEqual(p.locator(".filename").all_text_contents(), NAMES)
+        self.start()
+        self.assertCountEqual(self.requested[1:], IDS)
+
+    def test_no_viewer_links_requires_explicit_preview_selection(self):
+        self.open_post([{"id": IDS[0]}, {"id": IDS[1], "previewUrl": CDN + "2.jpg"}])
+        p = self.page
+        self.assertTrue(p.locator("#useViewer").is_disabled())
+        self.assertTrue(p.locator("#start").is_disabled())
+        self.assertEqual(self.requested, [])
+        p.locator("#useGrid").click()
+        self.assertEqual(p.locator(".filename").all_text_contents(), [NAMES[1]])
+        self.start("partial")
+        self.assertEqual(self.requested, ["2"])
+
     def test_cancel_then_resume_does_not_repeat_the_first_photo(self):
         p = self.page
         p.locator("#asJpg").check()

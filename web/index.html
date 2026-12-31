@@ -270,12 +270,67 @@
           font-size: 15px;
         }
       }
+      #extractor {
+        padding: 14px;
+        border: 1px solid #dbe6e8;
+        border-radius: 14px;
+        background: #f6fafa;
+        margin: 14px 0;
+      }
+      #extractor:not([hidden]) + p::before {
+        content: "หรือ";
+      }
+      #extractor .hint {
+        margin: 8px 0 0;
+      }
+      #extractor button {
+        width: 100%;
+        padding: 10px 8px;
+      }
+      #extractor button[aria-pressed="false"] {
+        background: #e3eeed;
+        color: #124a47;
+      }
+      #extracted {
+        border-top: 1px solid #dbe6e8;
+        margin-top: 12px;
+        padding-top: 12px;
+      }
+      #extracted p {
+        margin-bottom: 4px;
+      }
+      #extracted button {
+        margin-top: 6px;
+      }
     </style>
   </head>
   <body>
     <main id="app" data-state="idle">
       <small>ALBUM DOWNLOADER</small>
       <h1>ดาวน์โหลดรูปจากอัลบั้ม</h1>
+      <fieldset id="extractor" hidden>
+        <form id="postForm">
+          <label for="shareLink"><b>ลิงก์โพสต์ Facebook</b></label>
+          <input
+            id="shareLink"
+            type="url"
+            required
+            maxlength="2048"
+            placeholder="https://www.facebook.com/share/p/…"
+            autocomplete="off"
+          />
+          <button type="submit">ดึงรายการรูป</button>
+          <p class="hint">
+            โหมดทดลองสำหรับโพสต์สาธารณะที่มีสิทธิ์ใช้งาน ใช้เวลาสักครู่และจะหยุดเมื่อ Facebook ขอให้เข้าสู่ระบบ
+          </p>
+        </form>
+        <div id="extracted" hidden>
+          <p id="summary" role="status"></p>
+          <button type="button" id="useViewer">ใช้รูปจากตัวดูรูป</button>
+          <button type="button" id="useGrid">ใช้ภาพย่อ</button>
+          <p class="hint" id="quality"></p>
+        </div>
+      </fieldset>
       <p>เลือกไฟล์ JSON ที่มีลิงก์รูปจาก Facebook CDN แล้วเลือกรูปแบบที่ต้องการบันทึก</p>
       <button id="demo" hidden>ใช้ชุดรูปจำลองจาก ZIP ในเครื่อง</button>
       <label for="manifest"><b>รายการรูปภาพ</b></label
@@ -334,7 +389,7 @@
           รูป จำกัด 300 รูปและ 250 MB เปิดหน้านี้ไว้จนเสร็จ จำนวนที่อ่านได้คือรูปที่เว็บรับมาแล้ว
           ให้ตรวจไฟล์ที่บันทึกจริงในโฟลเดอร์ดาวน์โหลด
         </p>
-        <p>หน้านี้รับลิงก์ไฟล์ที่เตรียมแล้ว ลิงก์โพสต์ Facebook ใช้โดยตรงไม่ได้ ลิงก์ CDN อาจหมดอายุได้</p>
+        <p>ไฟล์ JSON ต้องมีลิงก์ไฟล์รูปที่ยังไม่หมดอายุ ใช้ตัวเลือก --extract ตอนเปิดเซิร์ฟเวอร์เพื่อทดลองอ่านลิงก์โพสต์</p>
       </details>
       <hr style="border: 0; border-top: 1px solid #dbe6e8; margin: 20px 0" />
       <details id="pages">

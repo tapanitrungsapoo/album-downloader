@@ -13,7 +13,7 @@ function filename({ seq, id }) {
   return String(seq).padStart(3, "0") + "_" + id + ".jpg";
 }
 
-function parse(input) {
+function parse(input, fromPost = false, viewerOnly = false) {
   if (!Array.isArray(input) || !input.length || input.length > 300)
     throw Error("ต้องมี 1 ถึง 300 รายการ");
   const seen = new Set();
@@ -46,7 +46,9 @@ function parse(input) {
       id,
       url: url.href,
       host: url.hostname,
-      seq: i + 1,
+      seq: fromPost ? row.position : i + 1,
+      albumCount: fromPost ? row.albumCount : input.length,
+      viewerOnly,
       expected: row.sha256?.toLowerCase(),
     };
   });
@@ -78,6 +80,8 @@ async function fetchOne(item, signal) {
     row.width = im.width;
     row.height = im.height;
     im.close();
+    if (item.viewerOnly && Math.max(row.width, row.height) !== 2048)
+      throw Error("ข้ามรูปนี้ ขนาดจริง " + row.width + " × " + row.height + " px");
     row.bytes = file.size;
     row.sha256 = await digest(file);
     if (expected) row.identical = row.sha256 === expected;
@@ -135,6 +139,7 @@ function updateControls() {
   const ready = entries.filter((entry) => entry.row?.name).length;
   const pending = source.length - ready;
   $("demo").disabled = $("manifest").disabled = $("formats").disabled = busy;
+  $("extractor").disabled = busy;
   $("cancel").hidden = !job;
   $("start").disabled = busy || !source.length || (jpg && !pending);
   $("start").textContent = jpg
@@ -161,15 +166,18 @@ function updateReport(archive) {
   const { rows, count } = updateProgress();
   const pending = source.length - rows.length;
   const failed = rows.length - count;
-  const done = count === source.length;
+  const albumCount = source[0].albumCount;
+  const done = count === albumCount;
   const report = {
     origin: location.origin,
     mode: $("asJpg").checked ? "jpg" : "zip",
+    albumCount,
     requested: source.length,
     success: count,
     failed,
     pending,
     distinctFiles: new Set(rows.filter((r) => r.sha256).map((r) => r.sha256)).size,
+    at2048: rows.filter((r) => !r.error && Math.max(r.width, r.height) === 2048).length,
     matches: rows.filter((r) => r.identical).length,
     bytesIn,
     zipBytes: archive?.size ?? 0,
@@ -198,6 +206,18 @@ function updateReport(archive) {
       " รูป • " +
       (report.ms / 1000).toFixed(1) +
       " วินาที";
+  if (source[0].viewerOnly)
+    $("status").textContent =
+      "ผ่านเกณฑ์ 2048px " +
+      report.at2048 +
+      " / " +
+      albumCount +
+      " รูปในรายการ • ตรวจแล้ว " +
+      rows.length +
+      " ลิงก์" +
+      ($("asJpg").checked ? " • ตรวจไฟล์ในโฟลเดอร์ดาวน์โหลด" : "");
+  else if (albumCount !== source.length)
+    $("status").textContent += " • จากทั้งหมด " + albumCount + " รายการ";
   $("app").dataset.state = done ? "complete" : "partial";
 }
 
@@ -251,7 +271,8 @@ async function run(single) {
     for (let i = 0; i < targets.length; i += width) {
       signal.throwIfAborted();
       const batch = targets.slice(i, i + width);
-      $("status").textContent = "กำลังโหลดรูปที่ " + batch[0].item.seq + " จาก " + source.length;
+      $("status").textContent =
+        "กำลังโหลดรูปที่ " + batch[0].item.seq + " จาก " + batch[0].item.albumCount;
       const results = await Promise.all(
         batch.map((entry) => {
           entry.node.dataset.state = "loading";
@@ -286,20 +307,35 @@ async function run(single) {
   }
 }
 
-async function loadSource(read, label) {
+async function loadSource(read, label, fromPost = false) {
   if (loading || job) return;
   loading = true;
+  if (!fromPost) {
+    releasePost();
+  }
   source = [];
   resetResult();
-  $("status").textContent = "กำลังอ่านรายการ…";
+  $("status").textContent = fromPost ? "กำลังอ่านโพสต์และตรวจลิงก์ภาพ…" : "กำลังอ่านรายการ…";
   try {
-    source = parse(await read());
+    const data = await read();
+    if (data === null && fromPost) {
+      $("status").textContent = "ไม่พบลิงก์จากตัวดูรูป เลือกภาพย่อได้หากต้องการ";
+      return;
+    }
+    source = parse(
+      data,
+      fromPost,
+      fromPost && $("useViewer").getAttribute("aria-pressed") === "true",
+    );
     resetResult();
     $("status").textContent = label + " " + source.length + " รูป";
   } catch (error) {
-    $("status").textContent =
-      "ตรวจไฟล์ JSON และลิงก์อีกครั้ง" +
-      (error instanceof SyntaxError || error instanceof TypeError ? "" : " • " + error.message);
+    $("status").textContent = fromPost
+      ? error instanceof TypeError
+        ? "ติดต่อเซิร์ฟเวอร์ไม่สำเร็จ"
+        : error.message
+      : "ตรวจไฟล์ JSON และลิงก์อีกครั้ง" +
+        (error instanceof SyntaxError || error instanceof TypeError ? "" : " • " + error.message);
   } finally {
     loading = false;
     updateControls();
