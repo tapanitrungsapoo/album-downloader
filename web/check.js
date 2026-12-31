@@ -65,20 +65,11 @@ $("probeForm").onsubmit = async (event) => {
 };
 if (location.origin === "http://127.0.0.1:8112" && $("app").dataset.demo === "1") {
   $("demo").hidden = false;
-  $("demo").onclick = async () => {
-    if (running) return;
-    $("start").disabled = true;
-    $("manifest").value = "";
-    source = null;
-    resetResult();
-    $("app").dataset.state = "idle";
-    try {
-      const data = await (await fetch("/fixture.json")).json();
-      source = parse(data);
-      $("status").textContent = "ทดสอบจากไฟล์ในเครื่อง " + source.length + " รูป โดยใช้เซิร์ฟเวอร์จำลอง";
-      $("start").disabled = false;
-    } catch (e) {
-      $("status").textContent = "อ่านรายการทดสอบไม่ได้";
-    }
-  };
+  $("demo").onclick = () =>
+    loadSource(async () => {
+      $("manifest").value = "";
+      const response = await fetch("/fixture.json");
+      if (!response.ok) throw Error("อ่านรายการทดสอบไม่ได้");
+      return response.json();
+    }, "ชุดทดสอบในเครื่อง");
 }

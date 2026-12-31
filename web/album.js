@@ -1,13 +1,18 @@
 "use strict";
-zip.configure({ useWebWorkers: false });
 const $ = (id) => document.getElementById(id);
 const bytes = (n) => (n / 1e6).toFixed(2) + " MB";
 const hosts = new Set(["fbcdn.net", "fbsbx.com"]);
-let source,
-  running = false,
-  job,
-  saved,
-  reportUrl;
+let source = [];
+let job;
+let loading = false;
+let entries = [];
+let bytesIn = 0;
+let startedAt;
+
+function filename({ seq, id }) {
+  return String(seq).padStart(3, "0") + "_" + id + ".jpg";
+}
+
 function parse(input) {
   if (!Array.isArray(input) || !input.length || input.length > 300)
     throw Error("ต้องมี 1 ถึง 300 รายการ");
@@ -76,126 +81,243 @@ async function fetchOne(item, signal) {
     row.bytes = file.size;
     row.sha256 = await digest(file);
     if (expected) row.identical = row.sha256 === expected;
-    row.name = String(seq).padStart(3, "0") + "_" + id + ".jpg";
+    row.name = filename(item);
     return { row, file };
   } catch (e) {
     row.error = e.name === "TypeError" ? "อ่านไฟล์ไม่ได้ ตรวจ CORS และเครือข่ายใน DevTools" : e.message;
     return { row };
   }
 }
-function resetResult() {
-  if (saved) URL.revokeObjectURL(saved);
-  if (reportUrl) URL.revokeObjectURL(reportUrl);
-  saved = reportUrl = null;
-  for (const id of ["save", "report"]) {
-    $(id).hidden = true;
-    $(id).removeAttribute("href");
-  }
-  $("progress").value = 0;
-  $("ok").textContent = "0";
-  $("size").textContent = "0.00 MB";
-  $("fail").textContent = "0";
-  $("log").textContent = "";
+
+// Each row keeps its original position, including when an earlier photo failed.
+function renderEntry(item) {
+  const node = $("photoRow").content.firstElementChild.cloneNode(true);
+  const button = node.querySelector("button");
+  const link = node.querySelector("a");
+  const message = node.querySelector(".result");
+  node.querySelector(".filename").textContent = filename(item);
+  link.download = filename(item);
+  link.setAttribute("aria-label", "บันทึก " + link.download);
+  button.setAttribute("aria-label", "โหลด " + link.download);
+  button.hidden = !$("asJpg").checked;
+  button.onclick = () => run(item);
+  return { item, node, button, link, message, row: null };
 }
-async function run() {
-  if (!source || running) return;
-  resetResult();
-  running = true;
-  $("demo").disabled = true;
-  job = new AbortController();
-  $("start").disabled = $("manifest").disabled = true;
-  $("cancel").hidden = false;
-  $("progress").max = source.length;
-  $("app").dataset.state = "running";
-  const start = performance.now(),
-    rows = [];
-  let bytesIn = 0,
-    count = 0;
-  const writer = new zip.ZipWriter(new zip.BlobWriter("application/zip"), {
-    level: 0,
-    useWebWorkers: false,
-  });
-  try {
-    for (let i = 0; i < source.length; i += 3) {
-      const batch = await Promise.all(
-        source.slice(i, i + 3).map((item) => fetchOne(item, job.signal)),
-      );
-      for (const { row, file } of batch) {
-        job.signal.throwIfAborted();
-        if (file) {
-          if (bytesIn + file.size > 250000000) throw Error("เกิน 250 MB กรุณาแบ่งเป็นชุดเล็กลง");
-          await writer.add(row.name, new zip.BlobReader(file), { level: 0 });
-          bytesIn += file.size;
-          count++;
-        } else $("log").textContent += row.id + "  " + row.error + "\n";
-        rows.push(row);
-        $("progress").value = rows.length;
-        $("ok").textContent = count;
-        $("size").textContent = bytes(bytesIn);
-        $("fail").textContent = rows.length - count;
-        $("status").textContent = "ตรวจแล้ว " + rows.length + " / " + source.length + " รูป";
-      }
-    }
-    const archive = await writer.close();
-    job.signal.throwIfAborted();
-    const done = count === source.length;
-    const report = {
-      origin: location.origin,
-      requested: source.length,
-      success: count,
-      failed: source.length - count,
-      distinctFiles: new Set(rows.filter((r) => r.sha256).map((r) => r.sha256)).size,
-      matches: rows.filter((r) => r.identical).length,
-      bytesIn,
-      zipBytes: count ? archive.size : 0,
-      ms: Math.round(performance.now() - start),
-      rows,
-    };
-    if (count) {
-      saved = URL.createObjectURL(archive);
-      $("save").href = saved;
-      $("save").download = "album-" + count + (done ? "" : "-partial") + ".zip";
-      $("save").textContent = "บันทึก ZIP · " + bytes(archive.size);
-      $("save").hidden = false;
-    }
-    reportUrl = URL.createObjectURL(
+
+function clearLink(link) {
+  if (link.hasAttribute("href")) URL.revokeObjectURL(link.href);
+  link.removeAttribute("href");
+  link.hidden = true;
+}
+
+function resetResult() {
+  clearLink($("save"));
+  clearLink($("report"));
+  for (const entry of entries) clearLink(entry.link);
+  entries = source.map(renderEntry);
+  $("photos").replaceChildren(...entries.map((entry) => entry.node));
+  $("photos").scrollTop = 0;
+  $("queue").hidden = !source.length;
+  $("total").textContent = source.length + " รูป";
+  $("progress").max = source.length || 1;
+  $("app").dataset.state = "idle";
+  $("zipHint").hidden = $("asJpg").checked;
+  $("jpgHint").hidden = !$("asJpg").checked;
+  bytesIn = 0;
+  startedAt = null;
+  updateProgress();
+  updateControls();
+}
+
+function updateControls() {
+  const busy = Boolean(job) || loading;
+  const jpg = $("asJpg").checked;
+  const ready = entries.filter((entry) => entry.row?.name).length;
+  const pending = source.length - ready;
+  $("demo").disabled = $("manifest").disabled = $("formats").disabled = busy;
+  $("cancel").hidden = !job;
+  $("start").disabled = busy || !source.length || (jpg && !pending);
+  $("start").textContent = jpg
+    ? !pending && ready
+      ? "ส่งคำขอครบแล้ว"
+      : ready
+        ? "โหลดที่เหลือ " + pending + " รูป"
+        : "ดาวน์โหลด JPG ตามลำดับ"
+    : "เตรียมไฟล์ ZIP";
+  for (const entry of entries) entry.button.disabled = busy;
+}
+
+function updateProgress() {
+  const rows = entries.map((entry) => entry.row).filter(Boolean);
+  const count = rows.filter((row) => !row.error).length;
+  $("progress").value = rows.length;
+  $("ok").textContent = count;
+  $("size").textContent = bytes(bytesIn);
+  $("fail").textContent = rows.length - count;
+  return { rows, count };
+}
+
+function updateReport(archive) {
+  const { rows, count } = updateProgress();
+  const pending = source.length - rows.length;
+  const failed = rows.length - count;
+  const done = count === source.length;
+  const report = {
+    origin: location.origin,
+    mode: $("asJpg").checked ? "jpg" : "zip",
+    requested: source.length,
+    success: count,
+    failed,
+    pending,
+    distinctFiles: new Set(rows.filter((r) => r.sha256).map((r) => r.sha256)).size,
+    matches: rows.filter((r) => r.identical).length,
+    bytesIn,
+    zipBytes: archive?.size ?? 0,
+    ms: Math.round(performance.now() - startedAt),
+    rows,
+  };
+  if (archive) {
+    $("save").href = URL.createObjectURL(archive);
+    $("save").download = "album-" + count + (done ? "" : "-partial") + ".zip";
+    $("save").textContent = "บันทึก ZIP · " + bytes(archive.size);
+    $("save").hidden = false;
+  }
+  clearLink($("report"));
+  if (rows.length) {
+    $("report").href = URL.createObjectURL(
       new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }),
     );
-    $("report").href = reportUrl;
     $("report").hidden = false;
-    $("status").textContent =
-      (done ? "ครบ " : "ได้ ") +
+  }
+  $("status").textContent = $("asJpg").checked
+    ? "ส่งคำขอ " + count + " / " + source.length + " รูป • ตรวจไฟล์ในโฟลเดอร์ดาวน์โหลด"
+    : (done ? "ครบ " : "ได้ ") +
       count +
       " / " +
       source.length +
       " รูป • " +
       (report.ms / 1000).toFixed(1) +
       " วินาที";
-    $("app").dataset.state = done ? "complete" : "partial";
-  } catch (e) {
-    $("status").textContent = job.signal.aborted ? "ยกเลิกแล้ว" : "เกิดข้อผิดพลาด " + e.message;
+  $("app").dataset.state = done ? "complete" : "partial";
+}
+
+async function accept(entry, { row, file }, writer) {
+  entry.row = row;
+  if (!file) {
+    entry.node.dataset.state = "error";
+    entry.message.textContent = row.error;
+    entry.button.textContent = "ลองใหม่";
+    return;
+  }
+  if (bytesIn + file.size > 250000000) {
+    entry.row = null;
+    throw Error("เกิน 250 MB กรุณาแบ่งเป็นชุดเล็กลง");
+  }
+  if (writer) {
+    await writer.add(row.name, new zip.BlobReader(file), { level: 0 });
+  } else {
+    // A browser may decline automatic downloads without telling the page.
+    // Keep a real, user-clickable link until this result is cleared.
+    entry.link.href = URL.createObjectURL(file);
+    entry.link.hidden = false;
+    entry.button.hidden = true;
+    entry.link.click();
+  }
+  bytesIn += file.size;
+  entry.node.dataset.state = "ready";
+  entry.message.textContent = row.width + " × " + row.height + " · " + bytes(file.size);
+}
+
+async function run(single) {
+  if (!source.length || loading || job) return;
+  const jpg = $("asJpg").checked;
+  if (!jpg) resetResult();
+  const targets = entries.filter(({ item, row }) => (!single || single === item) && !row?.name);
+  if (!targets.length) return;
+  job = new AbortController();
+  const { signal } = job;
+  clearLink($("report"));
+  startedAt ??= performance.now();
+  $("app").dataset.state = "running";
+  updateControls();
+  try {
+    const writer = jpg
+      ? null
+      : new zip.ZipWriter(new zip.BlobWriter("application/zip"), {
+          level: 0,
+          useWebWorkers: false,
+        });
+    const width = jpg ? 1 : 3;
+    for (let i = 0; i < targets.length; i += width) {
+      signal.throwIfAborted();
+      const batch = targets.slice(i, i + width);
+      $("status").textContent = "กำลังโหลดรูปที่ " + batch[0].item.seq + " จาก " + source.length;
+      const results = await Promise.all(
+        batch.map((entry) => {
+          entry.node.dataset.state = "loading";
+          entry.message.textContent = "กำลังโหลด…";
+          return fetchOne(entry.item, signal);
+        }),
+      );
+      for (let n = 0; n < batch.length; n++) {
+        signal.throwIfAborted();
+        await accept(batch[n], results[n], writer);
+        updateProgress();
+      }
+      // Space out browser download requests, even with a fast local source.
+      if (jpg && i + 1 < targets.length) await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    signal.throwIfAborted();
+    const archive = writer && bytesIn ? await writer.close() : null;
+    signal.throwIfAborted();
+    updateReport(archive);
+  } catch (error) {
+    for (const entry of targets) {
+      if (entry.node.dataset.state !== "loading") continue;
+      entry.node.dataset.state = "idle";
+      entry.message.textContent = entry.row?.error ?? "รอโหลด";
+    }
+    if (jpg) updateReport(null);
+    $("status").textContent = signal.aborted ? "ยกเลิกแล้ว" : "เกิดข้อผิดพลาด " + error.message;
     $("app").dataset.state = "error";
   } finally {
-    $("demo").disabled = $("manifest").disabled = $("start").disabled = running = false;
-    $("cancel").hidden = true;
+    job = null;
+    updateControls();
   }
 }
-$("manifest").onchange = async (e) => {
-  source = null;
-  $("start").disabled = true;
+
+async function loadSource(read, label) {
+  if (loading || job) return;
+  loading = true;
+  source = [];
   resetResult();
-  $("app").dataset.state = "idle";
+  $("status").textContent = "กำลังอ่านรายการ…";
   try {
-    const file = e.target.files[0];
-    if (!file || file.size > 2000000) throw Error("เลือกไฟล์ JSON ไม่เกิน 2 MB");
-    source = parse(JSON.parse(await file.text()));
-    $("status").textContent = "พร้อมโหลด " + source.length + " รูป";
-    $("start").disabled = false;
-  } catch (e) {
+    source = parse(await read());
+    resetResult();
+    $("status").textContent = label + " " + source.length + " รูป";
+  } catch (error) {
     $("status").textContent =
       "ตรวจไฟล์ JSON และลิงก์อีกครั้ง" +
-      (e instanceof SyntaxError || e instanceof TypeError ? "" : " • " + e.message);
+      (error instanceof SyntaxError || error instanceof TypeError ? "" : " • " + error.message);
+  } finally {
+    loading = false;
+    updateControls();
   }
+}
+
+$("manifest").onchange = (event) =>
+  loadSource(async () => {
+    const file = event.target.files[0];
+    if (!file || file.size > 2000000) throw Error("เลือกไฟล์ JSON ไม่เกิน 2 MB");
+    return JSON.parse(await file.text());
+  }, "พร้อมโหลด");
+$("formats").onchange = () => {
+  resetResult();
+  $("status").textContent = source.length
+    ? "พร้อมโหลด " + source.length + " รูป"
+    : "รอเลือกรายการรูปภาพ";
 };
-$("start").onclick = run;
+$("start").onclick = () => run();
 $("cancel").onclick = () => job?.abort();
+resetResult();

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Album ZIP · ทดสอบดาวน์โหลดตรง</title>
+    <title>Album Downloader · JPG / ZIP</title>
     <style>
       * {
         box-sizing: border-box;
@@ -42,7 +42,7 @@
         color: #526671;
         margin: 0 0 18px;
       }
-      input {
+      input:not([type="radio"]) {
         min-width: 0;
         max-width: 100%;
         margin: 4px 0 10px;
@@ -89,6 +89,10 @@
         opacity: 0.48;
         cursor: auto;
       }
+      #demo {
+        display: block;
+        margin-bottom: 14px;
+      }
       #cancel,
       #report {
         color: #104951;
@@ -115,38 +119,220 @@
       code {
         overflow-wrap: anywhere;
       }
+      [hidden] {
+        display: none !important;
+      }
+      fieldset {
+        margin: 8px 0;
+        padding: 0;
+        border: 0;
+        min-width: 0;
+      }
+      legend {
+        font-weight: 700;
+        color: #08755d;
+        padding: 0 0 6px;
+      }
+      .choices {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        background: #e8f1f1;
+        padding: 4px;
+        border-radius: 14px;
+      }
+      .choices label {
+        position: relative;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 15px;
+        border-radius: 11px;
+        color: #405861;
+        min-height: 46px;
+        border: 1px solid transparent;
+      }
+      .choices input {
+        accent-color: #066b55;
+        margin: 0;
+        width: 16px;
+        height: 16px;
+      }
+      .choices label:has(:checked) {
+        background: #fff;
+        border-color: #27816b;
+        color: #075e4e;
+        box-shadow: 0 2px 5px #133f3a10;
+      }
+      .choices label:focus-within {
+        outline: 2px solid #08755d;
+      }
+      .hint {
+        font-size: 14px;
+        margin-bottom: 12px;
+      }
+      .actions button:first-child {
+        flex: 1;
+      }
+      #status {
+        font-size: 15px;
+        overflow-wrap: anywhere;
+      }
+      #queue {
+        margin: 18px 0;
+      }
+      h2 {
+        display: flex;
+        justify-content: space-between;
+        font-size: 16px;
+        margin: 0 0 8px;
+      }
+      #total {
+        font-size: 14px;
+        color: #526671;
+        font-weight: 500;
+      }
+      #photos {
+        max-height: min(44vh, 390px);
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        overflow: auto;
+        border: 1px solid #dbe6e8;
+        border-radius: 13px;
+      }
+      #photos li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+      li + li {
+        border-top: 1px solid #e7efef;
+      }
+      .file {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .filename {
+        font:
+          600 14px/1.5 ui-monospace,
+          monospace;
+      }
+      .result {
+        font-size: 13px;
+        color: #526671;
+      }
+      li[data-state="loading"] {
+        background: #e8f7f3;
+      }
+      li[data-state="ready"] .result {
+        color: #066b55;
+      }
+      li[data-state="error"] .result {
+        color: #a03c2e;
+      }
+      #photos :is(button, a) {
+        flex: none;
+        font-size: 14px;
+        color: #075e4e;
+        background: #e8f4f1;
+        padding: 10px 12px;
+      }
+      @media (max-width: 420px) {
+        body {
+          padding: 10px;
+        }
+        main {
+          margin: 0 auto;
+          padding: 16px;
+        }
+        .choices label {
+          font-size: 14px;
+        }
+        article {
+          padding: 10px;
+          font-size: 13px;
+        }
+        strong {
+          font-size: 16px;
+        }
+        .actions {
+          gap: 6px;
+        }
+        .actions button {
+          padding: 11px;
+          font-size: 15px;
+        }
+      }
     </style>
   </head>
   <body>
     <main id="app" data-state="idle">
-      <small>ALBUM ZIP &nbsp; / &nbsp; CLIENT TEST</small>
-      <h1>ดาวน์โหลดและรวมรูปเป็น ZIP</h1>
-      <p>
-        เลือกไฟล์ JSON ที่มีลิงก์ JPEG จาก Facebook CDN เบราว์เซอร์จะโหลดรูปตรงและสร้างไฟล์บนเครื่อง โดยไม่ส่งคุกกี้
-      </p>
-      <section><button id="demo" hidden>ใช้ชุดรูปจำลองจาก ZIP ในเครื่อง</button></section>
+      <small>ALBUM DOWNLOADER</small>
+      <h1>ดาวน์โหลดรูปจากอัลบั้ม</h1>
+      <p>เลือกไฟล์ JSON ที่มีลิงก์รูปจาก Facebook CDN แล้วเลือกรูปแบบที่ต้องการบันทึก</p>
+      <button id="demo" hidden>ใช้ชุดรูปจำลองจาก ZIP ในเครื่อง</button>
       <label for="manifest"><b>รายการรูปภาพ</b></label
       ><input id="manifest" type="file" accept=".json,application/json" />
-      <section>
-        <button id="start" disabled>เริ่มดาวน์โหลด</button><button id="cancel" hidden>ยกเลิก</button>
+      <fieldset id="formats">
+        <legend>รูปแบบดาวน์โหลด</legend>
+        <div class="choices">
+          <label
+            ><input type="radio" name="format" id="asZip" value="zip" checked /><span
+              >รวมไฟล์ ZIP</span
+            ></label
+          >
+          <label
+            ><input type="radio" name="format" id="asJpg" value="jpg" /><span
+              >แยกรูป JPG</span
+            ></label
+          >
+        </div>
+      </fieldset>
+      <p class="hint" id="zipHint">รวมรูปตามลำดับเป็นไฟล์เดียว แล้วกดบันทึก ZIP</p>
+      <p class="hint" id="jpgHint" hidden>
+        ดาวน์โหลดทีละรูปจากบนลงล่าง หรือเลือกบางรูปจากรายการ ถ้าเบราว์เซอร์บล็อกหลายไฟล์ ให้กด “บันทึก” ที่รูปนั้น
+      </p>
+      <section class="actions">
+        <button id="start" disabled>เตรียมไฟล์ ZIP</button><button id="cancel" hidden>ยกเลิก</button>
       </section>
       <div id="status" role="status">รอเลือกรายการรูปภาพ</div>
-      <progress id="progress" max="1" value="0"></progress>
+      <progress aria-label="ความคืบหน้า" id="progress" max="1" value="0"></progress>
       <section>
-        <article>สำเร็จ<strong id="ok">0</strong></article>
-        <article>ไม่สำเร็จ<strong id="fail">0</strong></article>
-        <article>ข้อมูลรูป<strong id="size">0.00 MB</strong></article>
+        <article>อ่านรูปได้<strong id="ok">0</strong></article>
+        <article>ผิดพลาด<strong id="fail">0</strong></article>
+        <article>ขนาดรวม<strong id="size">0.00 MB</strong></article>
       </section>
       <section>
         <a id="save" hidden>บันทึก ZIP</a><a id="report" download="result.json" hidden>ผลตรวจ JSON</a>
       </section>
-      <pre id="log"></pre>
+      <div id="queue" hidden>
+        <h2>ลำดับรูป <span id="total"></span></h2>
+        <ol id="photos" aria-label="รูปตามลำดับในไฟล์" tabindex="0"></ol>
+      </div>
+      <template id="photoRow">
+        <li>
+          <div class="file">
+            <div class="filename" dir="ltr"></div>
+            <div class="result">รอโหลด</div>
+          </div>
+          <button type="button">โหลดรูปนี้</button>
+          <a hidden>บันทึก</a>
+        </li>
+      </template>
       <details>
         <summary>รูปแบบไฟล์และข้อจำกัด</summary>
         <code>[{"id":"123","url":"https://scontent.example.fbcdn.net/photo.jpg"}]</code>
         <p>
-          ใส่ลิงก์จริงที่มีสิทธิ์ใช้ และเพิ่ม sha256 ได้ถ้าต้องการเทียบไฟล์ ทุกครั้งจะโหลดพร้อมกันสูงสุด 3 รูป จำกัด 300 รูปและ
-          250 MB เปิดหน้านี้ไว้จนเสร็จ หากได้ไฟล์ไม่ครบ ให้ตรวจผลก่อนใช้ ZIP
+          ใส่ลิงก์ที่มีสิทธิ์ใช้ และเพิ่ม sha256 ได้ถ้าต้องการเทียบไฟล์ โหมด JPG โหลดทีละรูป ส่วน ZIP โหลดพร้อมกันสูงสุด 3
+          รูป จำกัด 300 รูปและ 250 MB เปิดหน้านี้ไว้จนเสร็จ จำนวนที่อ่านได้คือรูปที่เว็บรับมาแล้ว
+          ให้ตรวจไฟล์ที่บันทึกจริงในโฟลเดอร์ดาวน์โหลด
         </p>
         <p>หน้านี้รับลิงก์ไฟล์ที่เตรียมแล้ว ลิงก์โพสต์ Facebook ใช้โดยตรงไม่ได้ ลิงก์ CDN อาจหมดอายุได้</p>
       </details>
